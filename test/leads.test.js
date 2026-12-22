@@ -105,3 +105,37 @@ test('notes written before the content migration still show their text', async (
     await t.close();
   }
 });
+
+test('leads list does not run a query per lead', async () => {
+  const t = await startTestServer();
+  try {
+    addUser(t.db, { id: 1, role: 'admin', team: 'sales' });
+    addUser(t.db, { id: 2, role: 'manager', team: 'sales' });
+    const insertLead = t.db.prepare(
+      "INSERT INTO leads (name, email, message, team, owner_id) VALUES (?, ?, 'Hi', 'sales', 2)",
+    );
+    const insertNote = t.db.prepare('INSERT INTO notes (lead_id, author_id, body, content) VALUES (?, 2, ?, ?)');
+    for (let i = 0; i < 20; i++) {
+      const { lastInsertRowid } = insertLead.run(`Lead ${i}`, `lead${i}@mail.example`);
+      insertNote.run(lastInsertRowid, 'Note', 'Note');
+    }
+
+    const originalPrepare = t.db.prepare.bind(t.db);
+    let queries = 0;
+    t.db.prepare = (...args) => {
+      queries += 1;
+      return originalPrepare(...args);
+    };
+    const res = await t.request('/api/leads', { userId: 1 });
+    t.db.prepare = originalPrepare;
+
+    assert.equal(res.status, 200);
+    assert.equal(res.body.length, 20);
+    assert.equal(res.body[0].owner_name, 'User 2');
+    assert.equal(res.body[0].notes_count, 1);
+    // One query for the user, one for the list. Not two extra per lead.
+    assert.ok(queries <= 2, `expected at most 2 queries, got ${queries}`);
+  } finally {
+    await t.close();
+  }
+});

@@ -66,3 +66,19 @@ rows 003 missed, and changed the detail query to
 `COALESCE(notes.content, notes.body)` so any row still missing content
 falls back to body. Covered by the test "notes written before the
 content migration still show their text".
+
+
+## 3. Leads list took several seconds
+
+**How I found it:** Reading the list handler, it fetched all leads and
+then ran two more queries per lead (owner name and notes count). The
+README says production queries are ~10 ms network round trips, so 400
+leads meant about 801 queries and roughly 8 seconds. I wrote a test
+counting queries for 20 leads; it showed 42.
+
+**Cause:** N+1 queries: one query for the list plus two per row.
+
+**Fix:** One query using LEFT JOINs to users and notes with
+COUNT(notes.id) and GROUP BY leads.id, returning the same owner_name
+and notes_count fields. The query-count test now passes at 2 queries
+(user lookup plus list) regardless of lead count.

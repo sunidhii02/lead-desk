@@ -83,17 +83,21 @@ await mailer.send({
 
   app.get('/api/leads', requireUser, (req, res) => {
     const scope = leadScope(req.user);
-    const leads = db
-      .prepare(`SELECT * FROM leads WHERE ${scope.where} ORDER BY created_at DESC`)
-      .all(...scope.params);
+    // One query with JOINs instead of two extra queries per lead (N+1),
+    // which is slow when every query is a network round trip.
+    const rows = db
+        .prepare(
+          `SELECT leads.*, users.name AS owner_name, COUNT(notes.id) AS notes_count
+           FROM leads
+          LEFT JOIN users ON users.id = leads.owner_id
+          LEFT JOIN notes ON notes.lead_id = leads.id
+          WHERE ${scope.where}
+          GROUP BY leads.id
+          ORDER BY leads.created_at DESC`,
+  )
+  .all(...scope.params);
 
-    const rows = leads.map((lead) => {
-      const owner = lead.owner_id ? db.prepare('SELECT name FROM users WHERE id = ?').get(lead.owner_id) : null;
-      const { count } = db.prepare('SELECT COUNT(*) AS count FROM notes WHERE lead_id = ?').get(lead.id);
-      return { ...lead, owner_name: owner?.name ?? null, notes_count: count };
-    });
-
-    res.json(rows);
+res.json(rows);
   });
 
   app.get('/api/leads/:id', requireUser, (req, res) => {
@@ -114,7 +118,7 @@ await mailer.send({
     res.json({ ...lead, notes });
   });
 
-  app.get('/notes', requireUser, (req, res) => {
+  app.post('/api/leads/:id/notes', requireUser, (req, res) => {
     const text = req.body?.text?.trim();
     if (!text) return res.status(400).json({ error: 'Note text is required' });
     const scope = leadScope(req.user);
