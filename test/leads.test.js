@@ -38,3 +38,28 @@ test('admin can list leads', async () => {
   assert.equal(res.body.length, 1);
   await t.close();
 });
+
+
+test('sales manager cannot see accounts leads', async () => {
+  const t = await startTestServer();
+  try {
+    addUser(t.db, { id: 2, role: 'manager', team: 'sales' });
+    await t.request('/api/leads', {
+      method: 'POST',
+      body: { name: 'Sales Lead', email: 'sales@mail.example', message: 'Hi', team: 'sales' },
+    });
+    const accounts = await t.request('/api/leads', {
+      method: 'POST',
+      body: { name: 'Accounts Lead', email: 'accounts@mail.example', message: 'Hi', team: 'accounts' },
+    });
+
+    const list = await t.request('/api/leads', { userId: 2 });
+    assert.equal(list.status, 200);
+    assert.deepEqual(list.body.map((lead) => lead.team), ['sales']);
+
+    const detail = await t.request(`/api/leads/${accounts.body.id}`, { userId: 2 });
+    assert.equal(detail.status, 404);
+  } finally {
+    await t.close();
+  }
+});
