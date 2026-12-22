@@ -161,3 +161,22 @@ test('digest includes leads from after midnight IST', async () => {
     else process.env.TZ = previousTz;
   }
 });
+
+test('leads today counter survives a restart', async () => {
+  // 9:00 AM IST on 22 Dec. Fresh process, like a new Lambda copy:
+  // today's leads are in the database but not in this process's memory.
+  const t = await startTestServer({ clock: () => new Date('2026-12-22T03:30:00Z') });
+  try {
+    const insert = t.db.prepare(
+      "INSERT INTO leads (name, email, message, team, created_at) VALUES (?, ?, 'Hi', 'sales', ?)",
+    );
+    insert.run('Early', 'early@mail.example', '2026-12-21T19:00:00.000Z'); // 00:30 IST, 22 Dec
+    insert.run('Morning', 'morning@mail.example', '2026-12-22T02:00:00.000Z'); // 07:30 IST, 22 Dec
+    insert.run('Yesterday', 'yday@mail.example', '2026-12-21T18:00:00.000Z'); // 23:30 IST, 21 Dec
+
+    const res = await t.request('/api/stats');
+    assert.equal(res.body.leadsToday, 2);
+  } finally {
+    await t.close();
+  }
+});

@@ -99,3 +99,21 @@ summary window. It worked locally because my machine is set to IST.
 **Fix:** Added +05:30 to the start time so both ends of the window
 are pinned to IST regardless of server timezone, and corrected the
 comment.
+
+
+## 2. "Leads today" counter dropped to zero on the live site
+
+**How I found it:** The counter was a variable in process memory,
+incremented on each enquiry. The README says Lambda runs several
+copies of the API at once and idle copies are shut down, so the
+count reset on restart and differed between copies. I wrote a test
+with today's leads already in the database and a fresh process;
+stats returned 0 instead of 2.
+
+**Cause:** Dashboard state kept in one process's memory instead of
+the shared database. It worked locally with a single long-lived
+process.
+
+**Fix:** Removed the in-memory counter and made /api/stats count
+leads in the database for the current IST day, using explicit
++05:30 boundaries like the digest.
