@@ -84,3 +84,24 @@ test('same submission sent twice creates one lead and one thank-you', async () =
     await t.close();
   }
 });
+
+test('notes written before the content migration still show their text', async () => {
+  const t = await startTestServer();
+  try {
+    addUser(t.db, { id: 1, role: 'admin', team: 'sales' });
+    const lead = await t.request('/api/leads', {
+      method: 'POST',
+      body: { name: 'A', email: 'a@mail.example', message: 'Hi' },
+    });
+    // A pre-migration note: text lives in body, content is still NULL.
+    t.db
+      .prepare('INSERT INTO notes (lead_id, author_id, body) VALUES (?, ?, ?)')
+      .run(lead.body.id, 1, 'Called, waiting on a reply.');
+
+    const detail = await t.request(`/api/leads/${lead.body.id}`, { userId: 1 });
+    assert.equal(detail.status, 200);
+    assert.equal(detail.body.notes[0].text, 'Called, waiting on a reply.');
+  } finally {
+    await t.close();
+  }
+});

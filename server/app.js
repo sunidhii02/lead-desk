@@ -105,7 +105,7 @@ await mailer.send({
 
     const notes = db
       .prepare(
-        `SELECT notes.id, notes.content AS text, notes.created_at, users.name AS author
+        `SELECT notes.id, COALESCE(notes.content, notes.body) AS text, notes.created_at, users.name AS author
          FROM notes JOIN users ON users.id = notes.author_id
          WHERE notes.lead_id = ? ORDER BY notes.created_at`,
       )
