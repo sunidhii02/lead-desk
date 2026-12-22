@@ -63,3 +63,24 @@ test('sales manager cannot see accounts leads', async () => {
     await t.close();
   }
 });
+
+test('same submission sent twice creates one lead and one thank-you', async () => {
+  const t = await startTestServer();
+  try {
+    const body = {
+      name: 'Double Tap',
+      email: 'double@mail.example',
+      message: 'Hello',
+      submission_id: 'submission-123',
+    };
+    const [first, second] = await Promise.all([
+      t.request('/api/leads', { method: 'POST', body }),
+      t.request('/api/leads', { method: 'POST', body }),
+    ]);
+    assert.equal(first.body.id, second.body.id);
+    assert.equal(t.db.prepare('SELECT COUNT(*) AS n FROM leads').get().n, 1);
+    assert.equal(t.db.prepare('SELECT COUNT(*) AS n FROM outbox').get().n, 1);
+  } finally {
+    await t.close();
+  }
+});
