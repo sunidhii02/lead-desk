@@ -41,3 +41,28 @@ duplicate instead of an error. Covered by the test "same submission sent
 twice creates one lead and one thank-you". Note: existing duplicate
 submission_ids in production would need cleaning before the migration
 can apply.
+
+
+## 5. Notes empty on every lead after the migration
+
+**How I found it:** I read migration `003_notes_content.sql`, which adds
+a new `content` column to notes and copies the old `body` text into it.
+The copy condition looked backwards, so I wrote a test with a
+pre-migration note (text in `body`, `content` NULL) and checked the lead
+detail response; the note text came back null.
+
+**Cause:** The migration ran
+`UPDATE notes SET content = body WHERE content IS NOT NULL`, but the
+`content` column had just been added, so it was NULL for every existing
+note and the update matched zero rows. The lead detail page reads
+`notes.content`, so all old notes showed empty. The data was not lost;
+it was still in `body`.
+
+**Fix:** I did not edit migration 003, because it has already run in
+production and the migration runner would never re-run it. Instead I
+added migration `005_backfill_notes_content.sql` with
+`UPDATE notes SET content = body WHERE content IS NULL` to backfill the
+rows 003 missed, and changed the detail query to
+`COALESCE(notes.content, notes.body)` so any row still missing content
+falls back to body. Covered by the test "notes written before the
+content migration still show their text".
