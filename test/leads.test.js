@@ -139,3 +139,25 @@ test('leads list does not run a query per lead', async () => {
     await t.close();
   }
 });
+
+test('digest includes leads from after midnight IST', async () => {
+  const previousTz = process.env.TZ;
+  process.env.TZ = 'UTC'; // Lambda runs in UTC, even in the Mumbai region
+  // 9:00 AM IST on 22 Dec, so the digest covers 21 Dec IST.
+  const t = await startTestServer({ clock: () => new Date('2026-12-22T03:30:00Z') });
+  try {
+    const insert = t.db.prepare(
+      "INSERT INTO leads (name, email, message, team, created_at) VALUES (?, ?, 'Hi', 'sales', ?)",
+    );
+    insert.run('Late Night', 'late@mail.example', '2026-12-20T19:00:00.000Z'); // 00:30 IST, 21 Dec
+    insert.run('Daytime', 'day@mail.example', '2026-12-21T10:00:00.000Z'); // 15:30 IST, 21 Dec
+
+    const res = await t.request('/api/internal/digest', { method: 'POST' });
+    assert.equal(res.body.date, '2026-12-21');
+    assert.equal(res.body.count, 2);
+  } finally {
+    await t.close();
+    if (previousTz === undefined) delete process.env.TZ;
+    else process.env.TZ = previousTz;
+  }
+});

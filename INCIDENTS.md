@@ -82,3 +82,20 @@ counting queries for 20 leads; it showed 42.
 COUNT(notes.id) and GROUP BY leads.id, returning the same owner_name
 and notes_count fields. The query-count test now passes at 2 queries
 (user lookup plus list) regardless of lead count.
+
+
+## 1. Late-night leads missing from the morning summary
+
+**How I found it:** In digest.js the window end had the +05:30 offset
+but the start did not, so the start was read in server-local time.
+The README assumed Lambda in Mumbai runs on IST, but Lambda always
+runs in UTC, making the window start at 5:30 AM IST. I wrote a test
+forcing TZ=UTC with a lead at 00:30 IST; the digest counted 1 of 2.
+
+**Cause:** Missing timezone offset on the digest window start, so
+leads arriving between midnight and 5:30 AM IST fell outside every
+summary window. It worked locally because my machine is set to IST.
+
+**Fix:** Added +05:30 to the start time so both ends of the window
+are pinned to IST regardless of server timezone, and corrected the
+comment.
